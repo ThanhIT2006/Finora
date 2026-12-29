@@ -1,0 +1,5 @@
+app:
+  demo-user:
+    email: ${FINORA_DEMO_USER_EMAIL:demo@finora.local}
+    password: ${FINORA_DEMO_USER_PASSWORD:Finora@Demo2026!}
+    full-name: ${FINORA_DEMO_USER_FULL_NAME:Finora Demo}

@@ -1,0 +1,109 @@
+name: Full CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+jobs:
+  frontend-ci:
+    name: Frontend CI (Node 24)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: |
+          set -euo pipefail
+          npm ci 2>&1 | tee ci-install.log
+
+      - name: Run lint script (if configured)
+        run: |
+          set -euo pipefail
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.lint ? 0 : 1)"; then
+            npm run lint 2>&1 | tee ci-lint.log
+          fi
+
+      - name: Run test script (if configured)
+        run: |
+          set -euo pipefail
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test ? 0 : 1)"; then
+            npm test 2>&1 | tee ci-test.log
+          fi
+
+      - name: Build production bundle
+        run: |
+          set -euo pipefail
+          npm run build 2>&1 | tee ci-build.log
+
+      - name: Upload Frontend failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-ci-frontend-failure-logs
+          path: |
+            frontend/ci-*.log
+            ~/.npm/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  backend-ci:
+    name: Backend CI (JDK 21 + Gradle)
+    if: hashFiles('backend/build.gradle') != '' && hashFiles('backend/gradlew') != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Gradle test
+        run: ./gradlew test --no-daemon
+
+      - name: Run Gradle build
+        run: ./gradlew build --no-daemon
+
+      - name: Upload Backend failure reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-ci-backend-failure-reports
+          path: |
+            backend/build/reports/tests/
+            backend/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
